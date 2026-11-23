@@ -1,0 +1,9 @@
+target/
+.local-tools/
+.idea/
+.vscode/
+*.iml
+*.jfr
+data/
+.env
+*.log
