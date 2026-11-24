@@ -1,0 +1,38 @@
+syntax = "proto3";
+package quorumkv.v1;
+option java_package = "io.quorumkv.protocol";
+option java_multiple_files = true;
+
+import "model.proto";
+
+service KeyValueService {
+  rpc Put(PutRequest) returns (CommandResult);
+  rpc Get(GetRequest) returns (Value);
+  rpc Delete(DeleteRequest) returns (CommandResult);
+  rpc Exists(GetRequest) returns (ExistsResponse);
+  rpc CompareAndSwap(CasRequest) returns (CommandResult);
+  rpc BatchWrite(BatchRequest) returns (CommandResult);
+  rpc GetClusterStatus(StatusRequest) returns (NodeStatus);
+  rpc GetLeader(StatusRequest) returns (Leader);
+}
+
+message PutRequest { RequestId id = 1; string key = 2; bytes value = 3; }
+message GetRequest { string key = 1; bool allow_stale = 2; }
+message Value { optional bytes value = 1; uint64 applied_index = 2; string node_id = 3; }
+message DeleteRequest { RequestId id = 1; string key = 2; }
+message ExistsResponse { bool exists = 1; uint64 applied_index = 2; string node_id = 3; }
+message CasRequest { RequestId id = 1; string key = 2; optional bytes expected = 3; bytes value = 4; }
+message BatchRequest { RequestId id = 1; repeated Mutation mutations = 2; }
+message StatusRequest {}
+message Leader { string id = 1; uint64 term = 2; }
+message NodeStatus {
+  string id = 1;
+  string role = 2;
+  Leader leader = 3;
+  uint64 commit_index = 4;
+  uint64 last_applied = 5;
+  uint64 last_log_index = 6;
+  uint64 snapshot_index = 7;
+  map<string, uint64> match_indices = 8;
+  repeated string voters = 9;
+}

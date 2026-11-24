@@ -1,0 +1,51 @@
+syntax = "proto3";
+package quorumkv.v1;
+option java_package = "io.quorumkv.protocol";
+option java_multiple_files = true;
+
+message RequestId {
+  string client_id = 1;
+  uint64 sequence = 2;
+}
+
+message Mutation {
+  enum Kind {
+    UNSPECIFIED = 0;
+    PUT = 1;
+    DELETE = 2;
+    COMPARE_AND_SWAP = 3;
+  }
+  Kind kind = 1;
+  string key = 2;
+  bytes value = 3;
+  optional bytes expected = 4;
+}
+
+message Command {
+  RequestId request_id = 1;
+  repeated Mutation mutations = 2;
+}
+
+message CommandResult {
+  bool applied = 1;
+  bool request_id_conflict = 2;
+}
+
+message LogEntry {
+  uint64 index = 1;
+  uint64 term = 2;
+  Command command = 3;
+}
+
+message SavedRequest {
+  Command command = 1;
+  CommandResult result = 2;
+}
+
+message SnapshotState {
+  uint32 version = 1;
+  uint64 index = 2;
+  uint64 term = 3;
+  map<string, bytes> values = 4;
+  repeated SavedRequest requests = 5;
+}
