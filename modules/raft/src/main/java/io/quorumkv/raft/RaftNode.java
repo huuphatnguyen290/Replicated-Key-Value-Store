@@ -7,6 +7,7 @@ import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SplittableRandom;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -36,7 +37,7 @@ public final class RaftNode implements AutoCloseable {
     private volatile long checkpointNanos;
 
     public RaftNode(RaftConfig config, Journal journal, RaftTransport transport) throws IOException {
-        this(config, journal, transport, System::nanoTime, RandomGenerator.getDefault());
+        this(config, journal, transport, System::nanoTime, new SplittableRandom());
     }
 
     RaftNode(RaftConfig config, Journal journal, RaftTransport transport, LongSupplier clock,
