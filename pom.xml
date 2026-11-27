@@ -11,6 +11,7 @@
     <module>modules/engine</module>
     <module>modules/raft</module>
     <module>modules/server</module>
+    <module>modules/client</module>
   </modules>
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
