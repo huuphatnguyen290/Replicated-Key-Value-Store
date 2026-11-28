@@ -1,0 +1,9 @@
+.git
+**/target
+.local-tools
+data
+benchmarks
+docs
+.env
+IMPLEMENTATION_PLAN.md
+AGENTS.md
