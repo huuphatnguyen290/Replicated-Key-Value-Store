@@ -8,6 +8,9 @@
   <name>QuorumKV</name>
   <modules>
     <module>modules/protocol</module>
+    <module>modules/engine</module>
+    <module>modules/raft</module>
+    <module>modules/server</module>
   </modules>
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
