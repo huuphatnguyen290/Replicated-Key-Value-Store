@@ -1,0 +1,14 @@
+﻿time_utc=2026-12-04T19:48:01.9037588Z
+cpu=AMD Ryzen 7 7800X3D 8-Core Processor            cores=8 logical_processors=16
+host_memory_bytes=33405853696 host_os=Microsoft Windows 11 Pro build=26300
+host_disks=TEAM TM8FPD001T
+Docker=29.8.1 CPUs=16 memory_bytes=16296599552 OS=Docker Desktop kernel=6.18.33.2-microsoft-standard-WSL2
+client=image:eclipse-temurin:21-jre-jammy network:compose cpus:3 memory:768m ActiveProcessorCount:3
+node_cpus=3 node_memory=1024m jvm=-XX:ActiveProcessorCount=3 -XX:MaxRAMPercentage=65
+raft_election_min_ms=500 raft_election_max_ms=1000 raft_peer_deadline_ms=250
+endpoints=node-1=node-1:50051,node-2=node-2:50051,node-3=node-3:50051,node-4=node-4:50051,node-5=node-5:50051
+arguments=bench --clients 100 --duration 300 --warmup-seconds 60 --target-ops 12000 --read-ratio 0.8 --key-count 100000 --key-size 16 --value-size 128 --max-in-flight 256 --seed 43 --output /results
+Picked up JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=3 -XX:MaxRAMPercentage=65
+openjdk version "21.0.13.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS)
+OpenJDK 64-Bit Server VM Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS, mixed mode, sharing)
