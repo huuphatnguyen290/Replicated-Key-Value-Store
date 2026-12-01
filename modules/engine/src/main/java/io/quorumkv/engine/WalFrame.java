@@ -26,9 +26,9 @@ final class WalFrame {
         }
         ByteBuffer header = ByteBuffer.allocate(HEADER_BYTES);
         header.putInt(MAGIC).putInt(payload.length).putInt(~payload.length).flip();
-        write(file, header);
-        write(file, ByteBuffer.wrap(payload));
-        write(file, ByteBuffer.allocate(CHECKSUM_BYTES).putInt(checksum(payload)).flip());
+        ByteBuffer[] frame = {header, ByteBuffer.wrap(payload),
+                ByteBuffer.allocate(CHECKSUM_BYTES).putInt(checksum(payload)).flip()};
+        while (frame[2].hasRemaining()) file.write(frame);
     }
 
     static JournalRecord read(FileChannel file) throws IOException {

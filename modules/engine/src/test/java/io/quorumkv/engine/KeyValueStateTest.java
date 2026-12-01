@@ -54,6 +54,22 @@ class KeyValueStateTest {
         return Mutation.newBuilder().setKind(kind).setKey(key);
     }
 
+    @Test
+    @SuppressWarnings("deprecation")
+    void restoresDeduplicationFromAnEarlierSnapshotEncoding() {
+        var original = command(3, mutation(Mutation.Kind.PUT, "legacy").build());
+        var prior = SavedRequest.newBuilder().setCommand(original)
+                .setResult(CommandResult.newBuilder().setApplied(true)).build();
+        state.restore(SnapshotState.newBuilder().setVersion(1).setIndex(10).setTerm(4)
+                .addRequests(prior).build());
+        assertTrue(state.apply(original).getApplied());
+        assertNull(state.get("legacy"));
+        var saved = state.snapshot(10, 4).getRequests(0);
+        assertFalse(saved.hasCommand());
+        assertEquals(original.getRequestId(), saved.getId());
+        assertEquals(32, saved.getFingerprint().size());
+    }
+
     private static Command command(long sequence, Mutation... mutations) {
         return Command.newBuilder().setRequestId(RequestId.newBuilder().setClientId("client")
                 .setSequence(sequence)).addAllMutations(java.util.List.of(mutations)).build();

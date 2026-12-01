@@ -1,0 +1,11 @@
+--clients 100
+--duration 300
+--warmup-seconds 60
+--target-ops 12000
+--read-ratio 0.8
+--key-count 100000
+--key-size 16
+--value-size 128
+--max-in-flight 256
+--distribution uniform
+--seed 42
