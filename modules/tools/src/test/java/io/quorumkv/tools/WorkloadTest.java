@@ -28,4 +28,13 @@ class WorkloadTest {
             }
         }
     }
+
+    @Test void requiresARateForOpenLoopAndValidatesTheWorkloadMix() {
+        assertThrows(IllegalArgumentException.class, () -> Workload.parse(new String[]{"--mode", "open"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> Workload.parse(new String[]{"--read-ratio", "0.9", "--write-ratio", "0.2"}));
+        var workload = Workload.parse(new String[]{"--mode", "open", "--target-ops", "1000", "--write-ratio", "0.75"});
+        assertEquals(Workload.Mode.OPEN, workload.mode());
+        assertEquals(0.25, workload.readRatio());
+    }
 }
