@@ -10,27 +10,27 @@ public final class SnapshotCodec {
     private SnapshotCodec() {}
 
     public static ByteString encode(SnapshotState snapshot) {
-        byte[] payload = snapshot.toByteArray();
-        return ByteString.copyFrom(ByteBuffer.allocate(payload.length + Integer.BYTES)
-                .put(payload).putInt(checksum(payload, payload.length)).flip());
+        ByteString payload = snapshot.toByteString();
+        return payload.concat(ByteString.copyFrom(ByteBuffer.allocate(Integer.BYTES).putInt(checksum(payload)).flip()));
     }
 
     public static SnapshotState decode(ByteString bytes) throws IOException {
-        byte[] data = bytes.toByteArray();
-        int length = data.length - Integer.BYTES;
-        if (length <= 0 || ByteBuffer.wrap(data, length, Integer.BYTES).getInt() != checksum(data, length)) {
+        int length = bytes.size() - Integer.BYTES;
+        if (length <= 0) throw new IOException("Incomplete snapshot payload");
+        ByteString payload = bytes.substring(0, length);
+        if (bytes.substring(length).asReadOnlyByteBuffer().getInt() != checksum(payload)) {
             throw new IOException("Snapshot checksum mismatch");
         }
-        SnapshotState snapshot = SnapshotState.parseFrom(ByteString.copyFrom(data, 0, length));
+        SnapshotState snapshot = SnapshotState.parseFrom(payload);
         if (snapshot.getVersion() != 1 || snapshot.getIndex() <= 0 || snapshot.getTerm() <= 0) {
             throw new IOException("Unsupported snapshot metadata");
         }
         return snapshot;
     }
 
-    private static int checksum(byte[] bytes, int length) {
+    private static int checksum(ByteString bytes) {
         var crc = new CRC32C();
-        crc.update(bytes, 0, length);
+        bytes.asReadOnlyByteBufferList().forEach(crc::update);
         return (int) crc.getValue();
     }
 }
