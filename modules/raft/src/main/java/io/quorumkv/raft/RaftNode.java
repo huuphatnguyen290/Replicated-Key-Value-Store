@@ -25,6 +25,8 @@ public final class RaftNode implements AutoCloseable {
     private final Set<CompletableFuture<?>> pending = ConcurrentHashMap.newKeySet();
     private final Semaphore clients;
     private final Semaphore internal;
+    private final Semaphore clientBytes;
+    private final Semaphore peerBytes;
     private final AtomicBoolean closed = new AtomicBoolean();
     private final RaftCore core;
     private final String id;
@@ -32,6 +34,7 @@ public final class RaftNode implements AutoCloseable {
     private final ScheduledFuture<?> timer;
     private boolean awaitingDisk;
     private volatile Throwable failure;
+    private volatile int pendingMailbox;
     private volatile long journalWrites;
     private volatile long journalNanos;
     private volatile long checkpoints;
@@ -49,6 +52,8 @@ public final class RaftNode implements AutoCloseable {
         Journal.Image image = journal.recover();
         clients = new Semaphore(config.maxPending());
         internal = new Semaphore(64);
+        clientBytes = new Semaphore(config.maxUncommittedBytes());
+        peerBytes = new Semaphore(config.maxUncommittedBytes());
         loop = new ScheduledThreadPoolExecutor(1, Thread.ofPlatform().daemon().name("raft-" + id).factory());
         loop.setRemoveOnCancelPolicy(true);
         disk = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("wal-" + id).factory());
@@ -64,7 +69,7 @@ public final class RaftNode implements AutoCloseable {
     }
 
     public CompletableFuture<AppendResponse> append(AppendRequest request) {
-        return submit(internal, response -> core.append(request, response));
+        return submit(internal, peerBytes, request.getSerializedSize(), response -> core.append(request, response));
     }
 
     public CompletableFuture<SnapshotResponse> install(long term, String leader, SnapshotState state) {
@@ -72,7 +77,7 @@ public final class RaftNode implements AutoCloseable {
     }
 
     public CompletableFuture<CommandResult> write(Command command) {
-        return submit(clients, response -> core.write(command, response));
+        return submit(clients, clientBytes, command.getSerializedSize(), response -> core.write(command, response));
     }
 
     public CompletableFuture<Value> read(String key, boolean stale) {
@@ -97,13 +102,29 @@ public final class RaftNode implements AutoCloseable {
         return pending.size();
     }
 
+    public int queueDepth() {
+        return loop.getQueue().size() + pendingMailbox;
+    }
+
     private <T> CompletableFuture<T> submit(Semaphore admission, Consumer<CompletableFuture<T>> action) {
+        return submit(admission, null, 0, action);
+    }
+
+    private <T> CompletableFuture<T> submit(Semaphore admission, Semaphore bytes, int size,
+                                            Consumer<CompletableFuture<T>> action) {
         if (!healthy()) return CompletableFuture.failedFuture(RaftUnavailable.stopped());
         if (!admission.tryAcquire()) return CompletableFuture.failedFuture(RaftUnavailable.overload());
+        if (bytes != null && !bytes.tryAcquire(size)) {
+            admission.release();
+            return CompletableFuture.failedFuture(RaftUnavailable.overload());
+        }
         var result = new CompletableFuture<T>();
         var references = new AtomicInteger(2);
         Runnable release = () -> {
-            if (references.decrementAndGet() == 0) admission.release();
+            if (references.decrementAndGet() == 0) {
+                if (bytes != null) bytes.release(size);
+                admission.release();
+            }
         };
         pending.add(result);
         result.whenComplete((ignored, error) -> {
@@ -129,8 +150,10 @@ public final class RaftNode implements AutoCloseable {
         try {
             loop.execute(() -> {
                 if (!healthy()) return;
-                if (awaitingDisk) deferred.addLast(action);
-                else run(action);
+                if (awaitingDisk) {
+                    deferred.addLast(action);
+                    pendingMailbox = deferred.size();
+                } else run(action);
             });
         } catch (RejectedExecutionException stopped) {
             if (!closed.get()) fail(stopped);
@@ -164,7 +187,11 @@ public final class RaftNode implements AutoCloseable {
                 loop.execute(() -> {
                     awaitingDisk = false;
                     run(durable);
-                    while (healthy() && !awaitingDisk && !deferred.isEmpty()) run(deferred.removeFirst());
+                    while (healthy() && !awaitingDisk && !deferred.isEmpty()) {
+                        Runnable queued = deferred.removeFirst();
+                        pendingMailbox = deferred.size();
+                        run(queued);
+                    }
                 });
             } catch (IOException | RuntimeException problem) {
                 if (!closed.get()) fail(problem);
@@ -207,6 +234,10 @@ public final class RaftNode implements AutoCloseable {
         }
         @Override public void checkpoint(Journal.Image image, Runnable durable) {
             beginDisk(() -> journal.checkpoint(image), durable, true);
+        }
+        @Override public void event(String name, long term, long index) {
+            LOG.log(System.Logger.Level.INFO, "event={0} node_id={1} term={2} log_index={3}", name, id,
+                    Long.toString(term), Long.toString(index));
         }
     }
 }

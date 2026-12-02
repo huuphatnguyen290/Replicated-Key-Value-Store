@@ -61,8 +61,9 @@ class SnapshotStreamTest {
     }
 
     private static Settings settings(int port) throws Exception {
-        String peer = "=127.0.0.1:" + port;
-        return Settings.from(Map.of("QKV_PEERS", "node-2" + peer + ",node-3" + peer + ",node-4" + peer + ",node-5" + peer,
+        String peers = "node-2=127.0.0.1:" + port + ",node-3=127.0.0.2:" + port
+                + ",node-4=127.0.0.3:" + port + ",node-5=127.0.0.4:" + port;
+        return Settings.from(Map.of("QKV_PEERS", peers,
                 "QKV_ELECTION_MIN_MS", "10000", "QKV_ELECTION_MAX_MS", "20000"));
     }
 
