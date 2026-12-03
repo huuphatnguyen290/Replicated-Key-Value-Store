@@ -35,4 +35,12 @@ message NodeStatus {
   uint64 snapshot_index = 7;
   map<string, uint64> match_indices = 8;
   repeated string voters = 9;
+  uint64 elections_started = 10;
+  uint64 elections_won = 11;
+  uint64 election_nanos = 12;
+  uint64 append_replies = 13;
+  uint64 append_nanos = 14;
+  uint64 installed_snapshots = 15;
+  uint64 snapshot_install_nanos = 16;
+  uint64 snapshot_bytes = 17;
 }

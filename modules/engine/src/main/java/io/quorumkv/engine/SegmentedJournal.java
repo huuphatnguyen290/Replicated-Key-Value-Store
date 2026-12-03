@@ -17,6 +17,7 @@ import static java.nio.file.StandardOpenOption.*;
 
 /** A single writer owns the directory lock and the open WAL segment. */
 public final class SegmentedJournal implements Journal {
+    private static final String FORMAT = "1 ";
     private final Path root;
     private final long segmentBytes;
     private final FileChannel lockChannel;
@@ -44,10 +45,17 @@ public final class SegmentedJournal implements Journal {
     private void open() throws IOException {
         Path current = root.resolve("CURRENT");
         if (Files.notExists(current)) {
+            try (var children = Files.list(root)) {
+                if (children.anyMatch(path -> path.getFileName().toString().startsWith("wal-"))) {
+                    throw new IOException("CURRENT is missing from an existing WAL directory");
+                }
+            }
             checkpoint(Image.empty());
             return;
         }
-        String name = Files.readString(current).strip();
+        String pointer = Files.readString(current).strip();
+        boolean legacy = !pointer.startsWith(FORMAT);
+        String name = legacy ? pointer : pointer.substring(FORMAT.length());
         if (!name.matches("wal-[0-9a-f-]{36}")) throw new IOException("Invalid WAL generation pointer");
         generation = root.resolve(name);
         replay = new JournalReplay();
@@ -57,12 +65,38 @@ public final class SegmentedJournal implements Journal {
                     .sorted().toList();
         }
         if (segments.isEmpty()) throw new IOException("Missing WAL segments");
+        int tail = legacy ? segments.size() - 1 : readTail(generation);
+        if (segments.size() <= tail) throw new IOException("Missing active WAL segment " + tail);
         for (int number = 0; number < segments.size(); number++) {
             Path path = segments.get(number);
             if (!path.equals(segment(generation, number))) throw new IOException("Missing WAL segment " + number);
-            readSegment(path, number == segments.size() - 1);
+            if (number > tail) {
+                if (number != tail + 1 || Files.size(path) != 0) {
+                    throw new IOException("Unexpected WAL segment after active tail");
+                }
+                Files.delete(path);
+                syncDirectory(generation);
+            } else {
+                readSegment(path, number == tail);
+            }
         }
-        writer = new SegmentWriter(generation, segments.size() - 1, false);
+        if (!replay.hasCommitWatermark()) throw new IOException("WAL generation is missing its commit watermark");
+        if (legacy) {
+            publish(generation, "TAIL", Integer.toString(tail));
+            publish(root, "CURRENT", FORMAT + name);
+        }
+        writer = new SegmentWriter(generation, tail, false);
+    }
+
+    private static int readTail(Path directory) throws IOException {
+        String value = Files.readString(directory.resolve("TAIL")).strip();
+        try {
+            int number = Integer.parseInt(value);
+            if (number < 0) throw new NumberFormatException(value);
+            return number;
+        } catch (NumberFormatException invalid) {
+            throw new IOException("Invalid WAL tail pointer", invalid);
+        }
     }
 
     private void readSegment(Path path, boolean last) throws IOException {
@@ -117,14 +151,7 @@ public final class SegmentedJournal implements Journal {
             record(nextWriter, nextReplay, JournalRecord.newBuilder().setCommitIndex(image.commitIndex()).build());
             nextWriter.force();
             syncDirectory(next);
-            Path temporary = root.resolve("CURRENT.tmp");
-            try (var pointer = FileChannel.open(temporary, CREATE, TRUNCATE_EXISTING, WRITE)) {
-                WalFrame.write(pointer, StandardCharsets.US_ASCII.encode(next.getFileName() + "\n"));
-                pointer.force(true);
-            }
-            Files.move(temporary, root.resolve("CURRENT"), StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
-            syncDirectory(root);
+            publish(root, "CURRENT", FORMAT + next.getFileName());
         } catch (IOException | RuntimeException failure) {
             nextWriter.close();
             throw failure;
@@ -153,6 +180,17 @@ public final class SegmentedJournal implements Journal {
 
     private static Path segment(Path generation, long number) {
         return generation.resolve(String.format(Locale.ROOT, "%020d.wal", number));
+    }
+
+    private static void publish(Path directory, String name, String value) throws IOException {
+        Path temporary = directory.resolve(name + ".tmp");
+        try (var pointer = FileChannel.open(temporary, CREATE, TRUNCATE_EXISTING, WRITE)) {
+            WalFrame.write(pointer, StandardCharsets.US_ASCII.encode(value + "\n"));
+            pointer.force(true);
+        }
+        Files.move(temporary, directory.resolve(name), StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING);
+        syncDirectory(directory);
     }
 
     private static void syncDirectory(Path directory) throws IOException {
@@ -185,22 +223,34 @@ public final class SegmentedJournal implements Journal {
         SegmentWriter(Path directory, long number, boolean create) throws IOException {
             this.directory = directory;
             this.number = number;
-            channel = create ? FileChannel.open(segment(directory, number), CREATE_NEW, WRITE)
-                    : FileChannel.open(segment(directory, number), WRITE, APPEND);
+            if (create) activate();
+            else channel = FileChannel.open(segment(directory, number), WRITE, APPEND);
         }
 
         void append(JournalRecord record) throws IOException {
             if (channel.size() > 0 && channel.size() + WalFrame.size(record) > segmentBytes) {
                 force();
                 channel.close();
-                channel = FileChannel.open(segment(directory, ++number), CREATE_NEW, WRITE);
-                syncDirectory(directory);
+                number++;
+                activate();
             }
             WalFrame.append(channel, record);
         }
 
         void force() throws IOException {
             channel.force(true);
+        }
+
+        private void activate() throws IOException {
+            channel = FileChannel.open(segment(directory, number), CREATE_NEW, WRITE);
+            try {
+                channel.force(true);
+                syncDirectory(directory);
+                publish(directory, "TAIL", Long.toString(number));
+            } catch (IOException | RuntimeException problem) {
+                channel.close();
+                throw problem;
+            }
         }
 
         @Override public void close() throws IOException {

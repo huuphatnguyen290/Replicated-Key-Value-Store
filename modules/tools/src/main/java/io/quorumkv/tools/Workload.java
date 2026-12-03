@@ -6,8 +6,10 @@ import java.util.Map;
 import java.util.SplittableRandom;
 
 record Workload(int clients, int duration, int warmup, int targetOps, double readRatio, int keyCount,
-                int keySize, int valueSize, int maxInFlight, long seed, Distribution distribution, Path output) {
+                int keySize, int valueSize, int maxInFlight, long seed, Distribution distribution, Mode mode,
+                Path output) {
     enum Distribution { UNIFORM, HOT, ZIPF }
+    enum Mode { CLOSED, OPEN }
 
     Workload {
         int minimumKeySize = Integer.toString(keyCount - 1, 36).length() + 2;
@@ -15,7 +17,7 @@ record Workload(int clients, int duration, int warmup, int targetOps, double rea
                 || targetOps < 0 || targetOps > 10_000_000 || !Double.isFinite(readRatio)
                 || readRatio < 0 || readRatio > 1 || keyCount < 1 || keyCount > 10_000_000
                 || keySize < minimumKeySize || keySize > 1024 || valueSize < 0 || valueSize > 1024 * 1024
-                || maxInFlight < 1 || maxInFlight > 10000) {
+                || maxInFlight < 1 || maxInFlight > 10000 || (mode == Mode.OPEN && targetOps == 0)) {
             throw new IllegalArgumentException("Invalid workload limits or key size");
         }
     }
@@ -25,18 +27,31 @@ record Workload(int clients, int duration, int warmup, int targetOps, double rea
                 Map.entry("clients", "100"), Map.entry("duration", "300"), Map.entry("warmup-seconds", "60"),
                 Map.entry("target-ops", "0"), Map.entry("read-ratio", "0.8"), Map.entry("key-count", "100000"),
                 Map.entry("key-size", "16"), Map.entry("value-size", "128"), Map.entry("max-in-flight", "256"),
-                Map.entry("seed", "42"), Map.entry("distribution", "uniform"), Map.entry("output", "benchmarks/results/local")));
+                Map.entry("seed", "42"), Map.entry("distribution", "uniform"), Map.entry("mode", "closed"),
+                Map.entry("write-ratio", ""), Map.entry("output", "benchmarks/results/local")));
+        boolean readsSpecified = false;
         for (int i = 0; i < args.length; i += 2) {
             String flag = args[i];
             if (!flag.startsWith("--") || !values.containsKey(flag.substring(2)) || i + 1 >= args.length) {
                 throw new IllegalArgumentException("Unknown flag or missing value: " + flag);
             }
+            if (flag.equals("--read-ratio")) readsSpecified = true;
             values.put(flag.substring(2), args[i + 1]);
         }
+        double readRatio = Double.parseDouble(values.get("read-ratio"));
+        if (!values.get("write-ratio").isEmpty()) {
+            double writeRatio = Double.parseDouble(values.get("write-ratio"));
+            if (!Double.isFinite(writeRatio) || writeRatio < 0 || writeRatio > 1
+                    || (readsSpecified && Math.abs(readRatio + writeRatio - 1) > 1e-9)) {
+                throw new IllegalArgumentException("Read and write ratios must total one");
+            }
+            if (!readsSpecified) readRatio = 1 - writeRatio;
+        }
         return new Workload(number(values, "clients"), number(values, "duration"), number(values, "warmup-seconds"),
-                number(values, "target-ops"), Double.parseDouble(values.get("read-ratio")), number(values, "key-count"),
+                number(values, "target-ops"), readRatio, number(values, "key-count"),
                 number(values, "key-size"), number(values, "value-size"), number(values, "max-in-flight"),
                 Long.parseLong(values.get("seed")), Distribution.valueOf(values.get("distribution").toUpperCase(java.util.Locale.ROOT)),
+                Mode.valueOf(values.get("mode").toUpperCase(java.util.Locale.ROOT)),
                 Path.of(values.get("output")));
     }
 

@@ -20,6 +20,7 @@ public final class KvClient implements AutoCloseable {
     private final AtomicLong sequence = new AtomicLong();
     private final AtomicInteger cursor = new AtomicInteger();
     private final AtomicReference<String> preferred = new AtomicReference<>();
+    private final LongAdder retryAttempts = new LongAdder();
     private final ScheduledThreadPoolExecutor retries;
     private final Set<CompletableFuture<?>> active = ConcurrentHashMap.newKeySet();
     private final Semaphore capacity;
@@ -42,6 +43,10 @@ public final class KvClient implements AutoCloseable {
 
     public RequestId nextRequestId() {
         return RequestId.newBuilder().setClientId(clientId).setSequence(sequence.incrementAndGet()).build();
+    }
+
+    public long retryAttempts() {
+        return retryAttempts.sum();
     }
 
     public CommandResult put(String key, ByteString value) { return await(putAsync(key, value)); }
@@ -119,13 +124,18 @@ public final class KvClient implements AutoCloseable {
 
     public CompletableFuture<Leader> leaderAsync() {
         // A status lookup is advisory. Ask every reachable member so a partitioned old leader is not preferred.
-        List<CompletableFuture<Leader>> answers = nodes.stream()
-                .map(node -> direct(node, stub -> stub.getLeader(StatusRequest.getDefaultInstance()))
-                        .exceptionally(ignored -> Leader.getDefaultInstance())).toList();
-        return CompletableFuture.allOf(answers.toArray(CompletableFuture[]::new)).thenApply(ignored -> answers.stream()
+        List<CompletableFuture<Leader>> calls = nodes.stream()
+                .map(node -> direct(node, stub -> stub.getLeader(StatusRequest.getDefaultInstance()))).toList();
+        List<CompletableFuture<Leader>> answers = calls.stream()
+                .map(call -> call.exceptionally(ignored -> Leader.getDefaultInstance())).toList();
+        var discovery = CompletableFuture.allOf(answers.toArray(CompletableFuture[]::new)).thenApply(ignored -> answers.stream()
                 .map(CompletableFuture::join).filter(candidate -> !candidate.getId().isEmpty())
                 .max(Comparator.comparingLong(Leader::getTerm))
                 .orElseThrow(() -> Status.UNAVAILABLE.withDescription("No leader reported").asRuntimeException()));
+        discovery.whenComplete((ignored, error) -> {
+            if (discovery.isCancelled()) calls.forEach(call -> call.cancel(false));
+        });
+        return discovery;
     }
 
     private <T> CompletableFuture<T> routed(boolean preferLeader,
@@ -185,6 +195,7 @@ public final class KvClient implements AutoCloseable {
             }
             String node = fixed != null ? fixed : hint != null ? hint : nodes.get(Math.floorMod(start + attempt, nodes.size()));
             hint = null;
+            if (attempt > 0) retryAttempts.increment();
             attempt++;
             ListenableFuture<T> request;
             try {
@@ -195,7 +206,7 @@ public final class KvClient implements AutoCloseable {
                 return;
             }
             inFlight.set(request);
-            if (result.isDone()) request.cancel(false);
+            if (result.isDone()) request.cancel(true);
             Futures.addCallback(request, new FutureCallback<>() {
                 @Override public void onSuccess(T value) {
                     if (routed) preferred.set(node);
@@ -232,7 +243,7 @@ public final class KvClient implements AutoCloseable {
 
         void stop() {
             Future<?> request = inFlight.get();
-            if (request != null) request.cancel(false);
+            if (request != null) request.cancel(true);
             Future<?> scheduled = timer.get();
             if (scheduled != null) scheduled.cancel(false);
         }

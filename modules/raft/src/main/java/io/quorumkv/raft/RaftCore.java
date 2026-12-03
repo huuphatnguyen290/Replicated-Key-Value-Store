@@ -13,7 +13,7 @@ import java.util.random.RandomGenerator;
 
 /** Every method and completion runs through the same serialized runtime. */
 final class RaftCore {
-    private record Write(Command command, CompletableFuture<CommandResult> response) {}
+    private record Write(Command command, CompletableFuture<CommandResult> response, int bytes) {}
 
     private final RaftConfig config;
     private final RaftRuntime runtime;
@@ -36,6 +36,16 @@ final class RaftCore {
     private long applied;
     private long nextReadContext;
     private long snapshotAttemptIndex;
+    private long queuedWriteBytes;
+    private long uncommittedBytes;
+    private long electionStartedAt;
+    private long electionsStarted;
+    private long electionsWon;
+    private long electionNanos;
+    private long appendReplies;
+    private long appendNanos;
+    private long installedSnapshots;
+    private long snapshotInstallNanos;
     private ReadRound round;
     private ByteString encodedSnapshot;
 
@@ -68,7 +78,11 @@ final class RaftCore {
             else maybeCompact();
             return;
         }
-        writes.removeIf(write -> write.response().isDone());
+        writes.removeIf(write -> {
+            if (!write.response().isDone()) return false;
+            queuedWriteBytes -= write.bytes();
+            return true;
+        });
         applying.values().removeIf(CompletableFuture::isDone);
         reads.removeIf(read -> read.response().isDone());
         if (round != null && !round.hasRequests()) round = null;
@@ -83,16 +97,23 @@ final class RaftCore {
 
     private void startElection() {
         long newTerm = term() + 1;
+        electionStartedAt = runtime.now();
         persistHardState(newTerm, config.id(), () -> {
             becomeFollower("");
             role = NodeRole.CANDIDATE;
+            electionsStarted++;
+            runtime.event("election_started", term(), log.lastIndex());
             resetElection();
             votes.add(config.id());
+            if (votes.size() >= config.majority()) {
+                becomeLeader();
+                return;
+            }
             VoteRequest request = VoteRequest.newBuilder().setTerm(term()).setCandidateId(config.id())
                     .setLastLogIndex(log.lastIndex()).setLastLogTerm(log.term(log.lastIndex())).build();
             for (String peer : peers) {
                 receive(transport.vote(peer, request), (response, error) -> {
-                    if (error != null) return;
+                    if (error != null || !peer.equals(response.getResponderId())) return;
                     if (response.getTerm() > term()) {
                         observeHigherTerm(response.getTerm());
                     } else if (role == NodeRole.CANDIDATE && term() == request.getTerm()
@@ -131,7 +152,7 @@ final class RaftCore {
     }
 
     private VoteResponse voteResponse(boolean granted) {
-        return VoteResponse.newBuilder().setTerm(term()).setGranted(granted).build();
+        return VoteResponse.newBuilder().setTerm(term()).setGranted(granted).setResponderId(config.id()).build();
     }
 
     private void observeHigherTerm(long higher) {
@@ -157,6 +178,7 @@ final class RaftCore {
         var failure = RaftUnavailable.notLeader(nextLeader);
         writes.forEach(write -> write.response().completeExceptionally(failure));
         writes.clear();
+        queuedWriteBytes = 0;
         applying.values().forEach(response -> response.completeExceptionally(failure));
         applying.clear();
         reads.forEach(read -> read.response().completeExceptionally(failure));
@@ -170,23 +192,35 @@ final class RaftCore {
     private void becomeLeader() {
         role = NodeRole.LEADER;
         leader = config.id();
+        electionsWon++;
+        electionNanos += runtime.now() - electionStartedAt;
+        runtime.event("leader_elected", term(), log.lastIndex());
+        uncommittedBytes = 0;
+        for (long index = commitIndex + 1; index <= log.lastIndex(); index++) {
+            uncommittedBytes += entryBytes(log.entry(index).getCommand());
+        }
         peers.forEach(peer -> followers.put(peer, new FollowerProgress(log.lastIndex() + 1)));
         LogEntry noop = LogEntry.newBuilder().setIndex(log.lastIndex() + 1).setTerm(term())
                 .setCommand(Command.getDefaultInstance()).build();
         var update = LogUpdate.newBuilder().setKeepThrough(log.lastIndex()).addEntries(noop).build();
         runtime.write(List.of(logRecord(update)), () -> {
             log.update(update);
-            replicate(true);
+            uncommittedBytes += entryBytes(noop.getCommand());
+            if (peers.isEmpty()) advanceCommit();
+            else replicate(true);
         });
     }
 
     void write(Command command, CompletableFuture<CommandResult> response) {
+        int bytes = entryBytes(command);
         if (role != NodeRole.LEADER) {
             response.completeExceptionally(RaftUnavailable.notLeader(leader));
-        } else if (log.lastIndex() - commitIndex + writes.size() >= config.maxPending()) {
+        } else if (log.lastIndex() - commitIndex + writes.size() >= config.maxPending()
+                || uncommittedBytes + queuedWriteBytes + bytes > config.maxUncommittedBytes()) {
             response.completeExceptionally(RaftUnavailable.overload());
         } else {
-            writes.add(new Write(command, response));
+            writes.add(new Write(command, response, bytes));
+            queuedWriteBytes += bytes;
         }
     }
 
@@ -196,18 +230,21 @@ final class RaftCore {
         long bytes = 0;
         int count = 0;
         for (Write write : writes) {
-            long entryBytes = write.command().getSerializedSize() + 48L;
-            if (count > 0 && (count >= config.appendEntries() || bytes + entryBytes > config.appendBytes())) break;
+            if (count > 0 && (count >= config.appendEntries() || bytes + write.bytes() > config.appendBytes())) break;
             builder.addEntries(LogEntry.newBuilder().setIndex(++index).setTerm(term()).setCommand(write.command()));
             applying.put(index, write.response());
             count++;
-            bytes += entryBytes;
+            bytes += write.bytes();
         }
         writes.subList(0, count).clear();
+        queuedWriteBytes -= bytes;
+        long batchBytes = bytes;
         LogUpdate update = builder.build();
         runtime.write(List.of(logRecord(update)), () -> {
             log.update(update);
-            replicate(false);
+            uncommittedBytes += batchBytes;
+            if (peers.isEmpty()) advanceCommit();
+            else replicate(false);
         });
     }
 
@@ -268,7 +305,7 @@ final class RaftCore {
             if (update != null) log.update(update);
             applyThrough(newCommit);
             response.complete(AppendResponse.newBuilder().setTerm(term()).setSuccess(true).setMatchIndex(matched)
-                    .setReadContext(request.getReadContext()).build());
+                    .setReadContext(request.getReadContext()).setResponderId(config.id()).build());
         };
         if (changes.isEmpty()) finish.run();
         else runtime.write(changes, finish);
@@ -276,7 +313,7 @@ final class RaftCore {
 
     private AppendResponse rejection(long index, long conflictTerm) {
         return AppendResponse.newBuilder().setTerm(term()).setConflictIndex(index)
-                .setConflictTerm(conflictTerm).build();
+                .setConflictTerm(conflictTerm).setResponderId(config.id()).build();
     }
 
     private void replicate(boolean force) {
@@ -307,15 +344,21 @@ final class RaftCore {
                 .addAllEntries(log.from(progress.next, config.appendEntries(), config.appendBytes())).build();
         progress.inFlight = true;
         progress.sentAt = runtime.now();
+        long launched = progress.sentAt;
         progress.readContext = context;
         receive(transport.append(peer, request), (response, error) -> {
-            if (error == null && response.getTerm() > term()) {
+            boolean validPeer = error == null && peer.equals(response.getResponderId());
+            if (validPeer) {
+                appendReplies++;
+                appendNanos += runtime.now() - launched;
+            }
+            if (validPeer && response.getTerm() > term()) {
                 observeHigherTerm(response.getTerm());
                 return;
             }
             if (role != NodeRole.LEADER || term() != sentTerm) return;
             progress.inFlight = false;
-            if (error != null || response.getTerm() != sentTerm) return;
+            if (!validPeer || response.getTerm() != sentTerm) return;
             if (response.getSuccess()) {
                 long sentThrough = prev + request.getEntriesCount();
                 if (response.getMatchIndex() != sentThrough) return;
@@ -353,6 +396,7 @@ final class RaftCore {
         commitIndex = index;
         while (applied < commitIndex) {
             LogEntry entry = log.entry(++applied);
+            if (role == NodeRole.LEADER) uncommittedBytes -= entryBytes(entry.getCommand());
             CommandResult result = machine.apply(entry.getCommand());
             var future = applying.remove(applied);
             if (future != null) future.complete(result);
@@ -373,6 +417,10 @@ final class RaftCore {
         if (round != null || reads.isEmpty() || log.term(commitIndex) != term()) return false;
         round = new ReadRound(++nextReadContext, commitIndex, reads, config.id());
         reads.clear();
+        if (peers.isEmpty()) {
+            finishReadRound();
+            return false;
+        }
         return true;
     }
 
@@ -393,7 +441,11 @@ final class RaftCore {
         var status = NodeStatus.newBuilder().setId(config.id()).setRole(role.name())
                 .setLeader(Leader.newBuilder().setId(leader).setTerm(term()))
                 .setCommitIndex(commitIndex).setLastApplied(applied).setLastLogIndex(log.lastIndex())
-                .setSnapshotIndex(log.firstIndex()).addAllVoters(config.voters());
+                .setSnapshotIndex(log.firstIndex()).addAllVoters(config.voters())
+                .setElectionsStarted(electionsStarted).setElectionsWon(electionsWon).setElectionNanos(electionNanos)
+                .setAppendReplies(appendReplies).setAppendNanos(appendNanos)
+                .setInstalledSnapshots(installedSnapshots).setSnapshotInstallNanos(snapshotInstallNanos)
+                .setSnapshotBytes(log.snapshot().getSerializedSize());
         followers.forEach((peer, progress) -> status.putMatchIndices(peer, progress.match));
         response.complete(status.build());
     }
@@ -420,14 +472,15 @@ final class RaftCore {
         progress.sentAt = runtime.now();
         receive(transport.snapshot(peer, sentTerm, config.id(), snapshot.getIndex(),
                 snapshot.getTerm(), encodedSnapshot), (response, error) -> {
-            if (error == null && response.getTerm() > term()) {
+            boolean validPeer = error == null && peer.equals(response.getResponderId());
+            if (validPeer && response.getTerm() > term()) {
                 observeHigherTerm(response.getTerm());
                 return;
             }
             if (role != NodeRole.LEADER || term() != sentTerm) return;
             progress.inFlight = false;
             progress.snapshotting = false;
-            if (error == null && response.getTerm() == term() && response.getInstalled()
+            if (validPeer && response.getTerm() == term() && response.getInstalled()
                     && response.getIndex() == snapshot.getIndex()) {
                 progress.match = Math.max(progress.match, snapshot.getIndex());
                 progress.next = progress.match + 1;
@@ -443,7 +496,9 @@ final class RaftCore {
                 .setLeaderCommit(commitIndex).build();
         receive(transport.append(peer, request), (response, error) -> {
             progress.probing = false;
-            if (error == null && response.getTerm() > term()) observeHigherTerm(response.getTerm());
+            if (error == null && peer.equals(response.getResponderId()) && response.getTerm() > term()) {
+                observeHigherTerm(response.getTerm());
+            }
         });
     }
 
@@ -460,6 +515,7 @@ final class RaftCore {
                 return;
             }
             var suffix = log.suffix(snapshot);
+            long started = runtime.now();
             runtime.checkpoint(new Journal.Image(hardState, snapshot, suffix, snapshot.getIndex()), () -> {
                 machine.restore(snapshot);
                 log.replace(snapshot, suffix);
@@ -467,6 +523,10 @@ final class RaftCore {
                 applied = snapshot.getIndex();
                 commitIndex = applied;
                 snapshotAttemptIndex = applied;
+                resetElection();
+                installedSnapshots++;
+                snapshotInstallNanos += runtime.now() - started;
+                runtime.event("snapshot_installed", term(), applied);
                 response.complete(snapshotResponse(true, applied));
             });
         };
@@ -475,7 +535,8 @@ final class RaftCore {
     }
 
     private SnapshotResponse snapshotResponse(boolean installed, long index) {
-        return SnapshotResponse.newBuilder().setTerm(term()).setInstalled(installed).setIndex(index).build();
+        return SnapshotResponse.newBuilder().setTerm(term()).setInstalled(installed).setIndex(index)
+                .setResponderId(config.id()).build();
     }
 
     private <T> void receive(CompletionStage<T> stage, BiConsumer<T, Throwable> action) {
@@ -484,6 +545,10 @@ final class RaftCore {
 
     private static JournalRecord logRecord(LogUpdate update) {
         return JournalRecord.newBuilder().setLogUpdate(update).build();
+    }
+
+    private static int entryBytes(Command command) {
+        return command.getSerializedSize() + 48;
     }
 
     private static JournalRecord commitRecord(long index) {

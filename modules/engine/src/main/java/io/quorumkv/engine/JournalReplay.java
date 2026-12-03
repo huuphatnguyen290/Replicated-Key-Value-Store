@@ -9,6 +9,7 @@ final class JournalReplay {
     private SnapshotState snapshot = SnapshotState.getDefaultInstance();
     private final ArrayList<LogEntry> entries = new ArrayList<>();
     private long commitIndex;
+    private boolean commitWatermarkSeen;
 
     void apply(JournalRecord record) throws IOException {
         switch (record.getChangeCase()) {
@@ -38,6 +39,7 @@ final class JournalReplay {
                     throw new IOException("Invalid commit index " + updated);
                 }
                 commitIndex = updated;
+                commitWatermarkSeen = true;
             }
             case CHANGE_NOT_SET -> throw new IOException("Unknown WAL record");
         }
@@ -68,5 +70,9 @@ final class JournalReplay {
 
     Journal.Image image() {
         return new Journal.Image(hardState, snapshot, entries, commitIndex);
+    }
+
+    boolean hasCommitWatermark() {
+        return commitWatermarkSeen;
     }
 }

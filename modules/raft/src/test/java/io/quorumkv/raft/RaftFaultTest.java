@@ -118,6 +118,32 @@ class RaftFaultTest {
         }
     }
 
+    @Test void rejectsASecondVoteFromTheSamePhysicalPeerBehindAnAlias() throws Exception {
+        try (var c = cluster(61, 100)) {
+            for (String voter : Set.of("c", "d", "e")) c.crash(voter);
+            c.aliases.put("a->c", "b");
+            c.aliases.put("b->c", "a");
+            c.advance(500);
+            assertNotEquals("LEADER", c.status("a").getRole());
+            assertNotEquals("LEADER", c.status("b").getRole());
+        }
+    }
+
+    @Test void boundsDurableUncommittedBytesEvenAfterAClientCancels() throws Exception {
+        try (var c = cluster(62, 100)) {
+            c.advance(300);
+            String leader = c.leader(ALL);
+            c.partition(Set.of(leader));
+            var pending = c.write(leader, 1, "a".repeat(5000));
+            c.advance(20);
+            assertFalse(pending.isDone());
+            assertTrue(pending.cancel(false));
+            var rejected = c.write(leader, 2, "b".repeat(5000));
+            var error = assertThrows(java.util.concurrent.CompletionException.class, rejected::join);
+            assertTrue(assertInstanceOf(RaftUnavailable.class, error.getCause()).overloaded());
+        }
+    }
+
     @Test void requiresACurrentTermEntryBeforeApplyingAnInheritedMajorityEntry() throws Exception {
         try (var c = cluster(58, 100)) {
             for (String id : ALL) {

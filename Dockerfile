@@ -11,4 +11,4 @@ COPY --from=build /src/modules/server/target/server-*-all.jar /opt/quorumkv/serv
 USER 10001:10001
 ENV QKV_DATA=/var/lib/quorumkv
 EXPOSE 50051 7001 9101
-ENTRYPOINT ["java", "-jar", "/opt/quorumkv/server.jar"]
+ENTRYPOINT ["java", "-XX:+ExitOnOutOfMemoryError", "-jar", "/opt/quorumkv/server.jar"]

@@ -75,7 +75,7 @@ class SegmentedJournalTest {
         try (var journal = open()) {
             assertEquals(3, journal.recover().entries().size());
             try (var segments = Files.list(generation())) {
-                assertTrue(segments.count() >= 2);
+                assertTrue(segments.filter(path -> path.getFileName().toString().endsWith(".wal")).count() >= 2);
             }
         }
     }
@@ -85,11 +85,42 @@ class SegmentedJournalTest {
     }
 
     private Path generation() throws IOException {
-        return dir.resolve(Files.readString(dir.resolve("CURRENT")).strip());
+        String value = Files.readString(dir.resolve("CURRENT")).strip();
+        return dir.resolve(value.startsWith("1 ") ? value.substring(2) : value);
     }
 
     private Path firstSegment() throws IOException {
         return generation().resolve("00000000000000000000.wal");
+    }
+
+    @Test void failsClosedWhenAnExistingGenerationLosesItsPointer() throws Exception {
+        try (var journal = open()) { journal.write(List.of(term(), entries(0, 1), commit(1))); }
+        Files.delete(dir.resolve("CURRENT"));
+        assertThrows(IOException.class, () -> { try (var ignored = open()) { } });
+    }
+
+    @Test void failsClosedWhenTheActiveSegmentIsMissing() throws Exception {
+        try (var journal = new SegmentedJournal(dir, 28)) {
+            journal.write(List.of(term(), entries(0, 1), commit(1)));
+        }
+        int tail = Integer.parseInt(Files.readString(generation().resolve("TAIL")).strip());
+        assertTrue(tail > 0);
+        Files.delete(generation().resolve(String.format(java.util.Locale.ROOT, "%020d.wal", tail)));
+        assertThrows(IOException.class, () -> { try (var ignored = open()) { } });
+    }
+
+    @Test void doesNotOpenAnEmptyPublishedGeneration() throws Exception {
+        try (var ignored = open()) { }
+        try (var channel = FileChannel.open(firstSegment(), StandardOpenOption.TRUNCATE_EXISTING,
+                StandardOpenOption.WRITE)) { channel.force(true); }
+        assertThrows(IOException.class, () -> { try (var ignored = open()) { } });
+    }
+
+    @Test void ignoresAnEmptySegmentFromAnInterruptedRotation() throws Exception {
+        try (var journal = open()) { journal.write(List.of(term(), entries(0, 1), commit(1))); }
+        Files.createFile(generation().resolve("00000000000000000001.wal"));
+        try (var journal = open()) { assertEquals(1, journal.recover().commitIndex()); }
+        assertFalse(Files.exists(generation().resolve("00000000000000000001.wal")));
     }
 
     private static JournalRecord term() {
