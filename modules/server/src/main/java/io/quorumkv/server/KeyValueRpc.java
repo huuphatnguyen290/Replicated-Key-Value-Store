@@ -10,16 +10,19 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 final class KeyValueRpc extends KeyValueServiceGrpc.KeyValueServiceImplBase {
+    private static final System.Logger LOG = System.getLogger(KeyValueRpc.class.getName());
     private final RaftNode node;
     private final RequestLimits limits;
     private final Duration deadline;
     private final NodeMetrics metrics;
+    private final String nodeId;
 
     KeyValueRpc(RaftNode node, Settings settings, NodeMetrics metrics) {
         this.node = node;
         limits = settings.limits();
         deadline = settings.requestDeadline();
         this.metrics = metrics;
+        nodeId = settings.raft().id();
     }
 
     @Override public void put(PutRequest request, StreamObserver<CommandResult> response) {
@@ -49,6 +52,12 @@ final class KeyValueRpc extends KeyValueServiceGrpc.KeyValueServiceImplBase {
         long start = System.nanoTime();
         try {
             limits.command(command);
+            if (LOG.isLoggable(System.Logger.Level.DEBUG)) {
+                String client = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                        id.getClientId().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                LOG.log(System.Logger.Level.DEBUG, "event=write_received node_id={0} client_id_b64={1} sequence={2} rpc=write",
+                        nodeId, client, Long.toString(id.getSequence()));
+            }
             result = timed(node.write(command));
         } catch (IllegalArgumentException invalid) {
             result = CompletableFuture.failedFuture(invalid);
