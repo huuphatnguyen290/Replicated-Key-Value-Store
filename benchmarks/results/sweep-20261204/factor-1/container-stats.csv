@@ -1,0 +1,4 @@
+container,cpu,memory,network_io,block_io
+qkv-sweep-20261204-factor1-node-1-1,129.01%,107.3MiB / 1GiB,3.01MB / 1.82MB,0B / 11.1MB
+qkv-sweep-20261204-factor1-toxiproxy-1,0.00%,3.363MiB / 15.18GiB,24.9kB / 21.6kB,115kB / 0B
+qkv-sweep-20261204-factor1-client,145.41%,134.6MiB / 768MiB,1.34MB / 2.21MB,0B / 111kB
