@@ -27,7 +27,8 @@ public final class NodeMain {
             RpcSecurity.configure(internal, settings.raftTls());
             RpcSecurity.configure(external, settings.clientTls());
             Server raft = internal.addService(RpcSecurity.protect(new RaftRpc(node, settings), settings.raftToken())).build();
-            Server client = external.addService(RpcSecurity.protect(new KeyValueRpc(node, settings, metrics),
+            Server client = external.addTransportFilter(metrics.clientConnections())
+                    .addService(RpcSecurity.protect(new KeyValueRpc(node, settings, metrics),
                     settings.clientToken())).build();
             Thread shutdown = Thread.ofPlatform().unstarted(() -> {
                 stop(client);
