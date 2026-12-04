@@ -2,7 +2,7 @@ FROM maven:3.9.11-eclipse-temurin-21 AS build
 WORKDIR /src
 COPY pom.xml ./
 COPY modules ./modules
-RUN mvn -B -ntp -pl modules/server -am -DskipTests package
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -pl modules/server -am -DskipTests package
 
 FROM eclipse-temurin:21-jre-jammy
 RUN groupadd --gid 10001 quorumkv && useradd --uid 10001 --gid 10001 quorumkv \
