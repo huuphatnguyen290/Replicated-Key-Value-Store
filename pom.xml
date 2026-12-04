@@ -13,6 +13,7 @@
     <module>modules/server</module>
     <module>modules/client</module>
     <module>modules/tools</module>
+    <module>modules/microbench</module>
   </modules>
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
