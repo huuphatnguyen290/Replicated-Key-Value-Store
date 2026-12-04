@@ -20,6 +20,7 @@ final class SimulatedCluster implements AutoCloseable {
     final Map<String, Member> nodes = new LinkedHashMap<>();
     final ArrayDeque<Runnable> events = new ArrayDeque<>();
     final List<Packet> network = new ArrayList<>();
+    final Map<String, String> aliases = new HashMap<>();
     Set<String> isolated = Set.of();
     Predicate<AppendRequest> dropAppend = request -> false;
     long now;
@@ -108,7 +109,7 @@ final class SimulatedCluster implements AutoCloseable {
             this.id = id;
             journal = new SegmentedJournal(root.resolve(id), 4096);
             var config = new RaftConfig(id, VOTERS, Duration.ofMillis(10), Duration.ofMillis(50),
-                    Duration.ofMillis(100), Duration.ofMillis(1), 32, 4096, 128, compactAfter, 1024 * 1024);
+                    Duration.ofMillis(100), Duration.ofMillis(1), 32, 4096, 128, 8192, compactAfter, 1024 * 1024);
             core = new RaftCore(config, this, this, new Random(seed), journal.recover());
         }
 
@@ -131,10 +132,11 @@ final class SimulatedCluster implements AutoCloseable {
 
         private <T> CompletableFuture<T> send(String peer, boolean drop, BiConsumer<RaftCore, CompletableFuture<T>> rpc) {
             var result = new CompletableFuture<T>();
-            var target = nodes.get(peer);
+            String routedPeer = aliases.getOrDefault(id + "->" + peer, peer);
+            var target = nodes.get(routedPeer);
             network.add(new Packet(() -> {
-                if (drop || nodes.get(id) != this || target == null || nodes.get(peer) != target
-                        || isolated.contains(id) != isolated.contains(peer)) {
+                if (drop || nodes.get(id) != this || target == null || nodes.get(routedPeer) != target
+                        || isolated.contains(id) != isolated.contains(routedPeer)) {
                     result.completeExceptionally(new IOException("Link unavailable in simulation"));
                 } else {
                     rpc.accept(target.core, result);

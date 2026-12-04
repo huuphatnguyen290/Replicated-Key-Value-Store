@@ -9,4 +9,5 @@ interface RaftRuntime {
     void dispatch(Runnable action);
     void write(List<JournalRecord> changes, Runnable durable);
     void checkpoint(Journal.Image image, Runnable durable);
+    default void event(String name, long term, long index) { }
 }

@@ -23,15 +23,19 @@ record Settings(RaftConfig raft, Map<String, String> peers, String bind, String 
 
     static Settings from(Map<String, String> env) throws IOException {
         String id = env.getOrDefault("QKV_NODE_ID", "node-1");
+        int voterCount = integer(env, "VOTERS", 5);
         var peers = new LinkedHashMap<String, String>();
-        for (String peer : required(env, "QKV_PEERS").split(",")) {
+        String peerList = voterCount == 1 ? env.getOrDefault("QKV_PEERS", "") : required(env, "QKV_PEERS");
+        for (String peer : peerList.isBlank() ? new String[0] : peerList.split(",")) {
             String[] pair = peer.strip().split("=", 2);
-            if (pair.length != 2 || pair[0].equals(id) || pair[1].isBlank() || peers.putIfAbsent(pair[0], pair[1]) != null) {
-                throw new IllegalArgumentException("QKV_PEERS must contain four unique id=host:port entries");
+            if (pair.length != 2 || pair[0].equals(id) || pair[1].isBlank() || peers.containsValue(pair[1])
+                    || peers.putIfAbsent(pair[0], pair[1]) != null) {
+                throw new IllegalArgumentException("QKV_PEERS must contain distinct voter IDs and endpoints");
             }
         }
         var voters = new ArrayList<>(peers.keySet());
         voters.add(id);
+        if (voters.size() != voterCount) throw new IllegalArgumentException("QKV_PEERS does not match QKV_VOTERS");
         Collections.sort(voters);
         var limits = new RequestLimits(integer(env, "KEY_BYTES", 1024), integer(env, "VALUE_BYTES", 1024 * 1024),
                 integer(env, "REQUEST_BYTES", 2 * 1024 * 1024), integer(env, "BATCH_SIZE", 128));
@@ -39,7 +43,8 @@ record Settings(RaftConfig raft, Map<String, String> peers, String bind, String 
         if (appendBytes < limits.requestBytes()) throw new IllegalArgumentException("APPEND_BYTES must cover REQUEST_BYTES");
         var raft = new RaftConfig(id, voters, millis(env, "HEARTBEAT_MS", 50), millis(env, "ELECTION_MIN_MS", 250),
                 millis(env, "ELECTION_MAX_MS", 500), millis(env, "TICK_MS", 1), integer(env, "APPEND_ENTRIES", 128),
-                appendBytes, integer(env, "MAX_PENDING", 1024), integer(env, "SNAPSHOT_ENTRIES", 10000),
+                appendBytes, integer(env, "MAX_PENDING", 1024), integer(env, "MAX_UNCOMMITTED_BYTES", 32 * 1024 * 1024),
+                integer(env, "SNAPSHOT_ENTRIES", 10000),
                 integer(env, "SNAPSHOT_BYTES", 128 * 1024 * 1024));
         return new Settings(raft, Map.copyOf(peers), env.getOrDefault("QKV_CLIENT_BIND", "127.0.0.1"),
                 env.getOrDefault("QKV_RAFT_BIND", "127.0.0.1"), env.getOrDefault("QKV_METRICS_BIND", "127.0.0.1"),
