@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
@@ -100,16 +101,25 @@ public final class RaftNode implements AutoCloseable {
         if (!healthy()) return CompletableFuture.failedFuture(RaftUnavailable.stopped());
         if (!admission.tryAcquire()) return CompletableFuture.failedFuture(RaftUnavailable.overload());
         var result = new CompletableFuture<T>();
+        var references = new AtomicInteger(2);
+        Runnable release = () -> {
+            if (references.decrementAndGet() == 0) admission.release();
+        };
         pending.add(result);
         result.whenComplete((ignored, error) -> {
             pending.remove(result);
-            admission.release();
+            release.run();
         });
         if (!healthy()) {
+            release.run();
             result.completeExceptionally(RaftUnavailable.stopped());
         } else {
             post(() -> {
-                if (!result.isDone()) action.accept(result);
+                try {
+                    if (!result.isDone()) action.accept(result);
+                } finally {
+                    release.run();
+                }
             });
         }
         return result;
