@@ -73,12 +73,12 @@ final class RaftCore {
         reads.removeIf(read -> read.response().isDone());
         if (round != null && !round.hasRequests()) round = null;
         if (startReadRound()) replicate(false);
+        if (maybeCompact()) return;
         if (!writes.isEmpty()) {
             flushWrites();
             return;
         }
         replicate(false);
-        maybeCompact();
     }
 
     private void startElection() {
@@ -345,7 +345,7 @@ final class RaftCore {
         runtime.write(List.of(commitRecord(candidate)), () -> {
             applyThrough(candidate);
             startReadRound();
-            replicate(true);
+            replicate(false);
         });
     }
 
@@ -398,16 +398,17 @@ final class RaftCore {
         response.complete(status.build());
     }
 
-    private void maybeCompact() {
-        if (applied - snapshotAttemptIndex < config.snapshotEntries()) return;
+    private boolean maybeCompact() {
+        if (applied - snapshotAttemptIndex < config.snapshotEntries()) return false;
         snapshotAttemptIndex = applied;
         SnapshotState snapshot = machine.snapshot(applied, log.term(applied));
-        if (snapshot.getSerializedSize() + 4L > config.snapshotBytes()) return;
+        if (snapshot.getSerializedSize() + 4L > config.snapshotBytes()) return false;
         var suffix = log.suffix(snapshot);
         runtime.checkpoint(new Journal.Image(hardState, snapshot, suffix, commitIndex), () -> {
             log.replace(snapshot, suffix);
             encodedSnapshot = null;
         });
+        return true;
     }
 
     private void sendSnapshot(String peer, FollowerProgress progress) {
