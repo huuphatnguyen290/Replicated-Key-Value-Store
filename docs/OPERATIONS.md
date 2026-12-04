@@ -50,7 +50,7 @@ Compose also accepts node CPU, memory, JVM options, and per-node host port overr
 docker compose --profile monitoring up -d
 ```
 
-- Grafana at `http://127.0.0.1:3000` provisions the QuorumKV cluster dashboard.
+- Grafana at `http://127.0.0.1:3300` provisions the QuorumKV cluster dashboard. Set `QKV_GRAFANA_PORT` to change the host port.
 - Prometheus at `http://127.0.0.1:9090` scrapes all five processes.
 - `/healthz` describes local process availability. Use a linearizable request to check cluster quorum.
 - `/metrics` includes operation rate and latency, role and term, elections, replication and applied indices, lag, snapshots, WAL transactions, queue depth, active connections, JVM heap, and GC.

@@ -101,7 +101,7 @@ services:
     image: grafana/grafana:12.3.0
     profiles: [monitoring]
     depends_on: [prometheus]
-    ports: ["127.0.0.1:3000:3000"]
+    ports: ["127.0.0.1:${QKV_GRAFANA_PORT:-3300}:3000"]
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: 'true'
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
