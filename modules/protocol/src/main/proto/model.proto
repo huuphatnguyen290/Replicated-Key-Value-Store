@@ -38,8 +38,10 @@ message LogEntry {
 }
 
 message SavedRequest {
-  Command command = 1;
+  Command command = 1 [deprecated = true];
   CommandResult result = 2;
+  RequestId id = 3;
+  bytes fingerprint = 4;
 }
 
 message SnapshotState {

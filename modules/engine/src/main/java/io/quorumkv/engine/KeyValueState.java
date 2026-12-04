@@ -5,24 +5,28 @@ import io.quorumkv.protocol.*;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 /** Owned by the consensus loop. A null value denotes an absent key. */
 public final class KeyValueState {
     private final Map<String, ByteString> values = new HashMap<>();
     private final Map<RequestId, SavedRequest> requests = new HashMap<>();
+    private final MessageDigest digest = sha256();
 
     public CommandResult apply(Command command) {
         if (!command.hasRequestId() && command.getMutationsCount() == 0) {
             return result(true);
         }
+        ByteString fingerprint = fingerprint(command);
         SavedRequest saved = requests.get(command.getRequestId());
         if (saved != null) {
-            return saved.getCommand().equals(command) ? saved.getResult()
+            return saved.getFingerprint().equals(fingerprint) ? saved.getResult()
                     : CommandResult.newBuilder().setRequestIdConflict(true).build();
         }
         CommandResult result = execute(command);
         requests.put(command.getRequestId(), SavedRequest.newBuilder()
-                .setCommand(command).setResult(result).build());
+                .setId(command.getRequestId()).setFingerprint(fingerprint).setResult(result).build());
         return result;
     }
 
@@ -71,6 +75,29 @@ public final class KeyValueState {
         values.clear();
         requests.clear();
         values.putAll(snapshot.getValuesMap());
-        snapshot.getRequestsList().forEach(request -> requests.put(request.getCommand().getRequestId(), request));
+        for (SavedRequest request : snapshot.getRequestsList()) {
+            var compact = normalize(request);
+            requests.put(compact.getId(), compact);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private SavedRequest normalize(SavedRequest request) {
+        if (!request.hasCommand()) return request;
+        Command command = request.getCommand();
+        return request.toBuilder().clearCommand().setId(command.getRequestId())
+                .setFingerprint(fingerprint(command)).build();
+    }
+
+    private ByteString fingerprint(Command command) {
+        return ByteString.copyFrom(digest.digest(command.toByteArray()));
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException unavailable) {
+            throw new IllegalStateException("The Java runtime lacks SHA-256", unavailable);
+        }
     }
 }
