@@ -59,7 +59,7 @@ public final class RegisterChecker {
                 for (int j = 0; j < operations.size(); j++) {
                     Operation earlier = operations.get(j);
                     if (i != j && earlier.outcome() != Operation.Outcome.UNKNOWN
-                            && earlier.completed() <= operations.get(i).invoked()) {
+                            && earlier.completed() < operations.get(i).invoked()) {
                         predecessors[i] |= 1L << j;
                     }
                 }

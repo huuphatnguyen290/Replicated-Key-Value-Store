@@ -11,6 +11,8 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
@@ -73,18 +75,43 @@ class FiveNodeFaultTest {
         String leader = cluster.leader(cluster.nodes);
         String prefix = fixture();
         for (int i = 0; i < 16; i++) assertTrue(cluster.client.put(prefix + i, text("before-" + i)).getApplied());
-        long start = System.nanoTime();
-        cluster.command("kill", "-s", "SIGKILL", leader);
-        try {
-            String elected = cluster.leader(cluster.except(leader));
-            double electionMillis = (System.nanoTime() - start) / 1e6;
-            assertNotEquals(leader, elected);
-            assertTrue(cluster.client.put(prefix + "-after", text("resumed")).getApplied());
-            System.out.printf(Locale.ROOT, "fault=leader_crash election_observed_ms=%.1f write_resumed_ms=%.1f%n",
-                    electionMillis, (System.nanoTime() - start) / 1e6);
-            for (int i = 0; i < 16; i++) {
-                assertEquals(text("before-" + i), cluster.client.get(prefix + i).getValue());
+        var record = new ConcurrentHashMap<String, ByteString>();
+        var timedOut = new AtomicInteger();
+        var writing = new AtomicBoolean(true);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var writer = executor.submit(() -> {
+                for (int i = 0; writing.get(); i++) {
+                    String key = prefix + "-continuous-" + i;
+                    ByteString value = text("continuing-" + i);
+                    try {
+                        if (cluster.client.put(key, value).getApplied()) record.put(key, value);
+                    } catch (StatusRuntimeException unavailable) {
+                        if (!Set.of(Status.Code.UNAVAILABLE, Status.Code.DEADLINE_EXCEEDED)
+                                .contains(unavailable.getStatus().getCode())) throw unavailable;
+                        timedOut.incrementAndGet();
+                    }
+                }
+            });
+            try {
+                waitFor("first write in the continuous stream", () -> !record.isEmpty());
+                long start = System.nanoTime();
+                cluster.command("kill", "-s", "SIGKILL", leader);
+                String elected = cluster.leader(cluster.except(leader));
+                double electionMillis = (System.nanoTime() - start) / 1e6;
+                assertNotEquals(leader, elected);
+                assertTrue(cluster.client.put(prefix + "-after", text("resumed")).getApplied());
+                System.out.printf(Locale.ROOT, "fault=leader_crash election_observed_ms=%.1f write_resumed_ms=%.1f%n",
+                        electionMillis, (System.nanoTime() - start) / 1e6);
+            } finally {
+                writing.set(false);
             }
+            writer.get(8, TimeUnit.SECONDS);
+            for (int i = 0; i < 16; i++) assertEquals(text("before-" + i), cluster.client.get(prefix + i).getValue());
+            for (var entry : record.entrySet()) {
+                assertEquals(entry.getValue(), cluster.client.get(entry.getKey()).getValue());
+            }
+            System.out.printf(Locale.ROOT, "fault=acknowledgment_audit checked=%d lost=0 unknown=%d%n",
+                    16 + record.size(), timedOut.get());
         } finally {
             cluster.command("start", leader);
         }
