@@ -28,7 +28,25 @@
           "refId": "A",
           "expr": "sum(up{job=\"quorumkv\"})"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 3
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
     },
     {
       "id": 8,
@@ -49,7 +67,29 @@
           "refId": "A",
           "expr": "sum(qkv_raft_role{role=\"LEADER\"})"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              },
+              {
+                "color": "orange",
+                "value": 2
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
     },
     {
       "id": 9,
@@ -70,7 +110,16 @@
           "refId": "A",
           "expr": "max(qkv_commit_index)"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      }
     },
     {
       "id": 1,
@@ -89,7 +138,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (operation) (rate(qkv_operations_total{outcome=\"success\"}[1m]))"
+          "expr": "sum by (operation) (rate(qkv_operations_total{outcome=\"success\"}[1m]))",
+          "legendFormat": "{{operation}}"
         }
       ]
     },
@@ -110,15 +160,18 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.50, sum by (operation,le) (rate(qkv_request_duration_seconds_bucket[1m])))"
+          "expr": "histogram_quantile(0.50, sum by (operation,le) (rate(qkv_request_duration_seconds_bucket[1m])))",
+          "legendFormat": "p50 {{operation}}"
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (operation,le) (rate(qkv_request_duration_seconds_bucket[1m])))"
+          "expr": "histogram_quantile(0.95, sum by (operation,le) (rate(qkv_request_duration_seconds_bucket[1m])))",
+          "legendFormat": "p95 {{operation}}"
         },
         {
           "refId": "C",
-          "expr": "histogram_quantile(0.99, sum by (operation,le) (rate(qkv_request_duration_seconds_bucket[1m])))"
+          "expr": "histogram_quantile(0.99, sum by (operation,le) (rate(qkv_request_duration_seconds_bucket[1m])))",
+          "legendFormat": "p99 {{operation}}"
         }
       ],
       "fieldConfig": {
@@ -145,11 +198,13 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "qkv_raft_term"
+          "expr": "qkv_raft_term",
+          "legendFormat": "{{instance}} · term"
         },
         {
           "refId": "B",
-          "expr": "qkv_raft_role{role=\"LEADER\"}"
+          "expr": "qkv_raft_role{role=\"LEADER\"}",
+          "legendFormat": "{{instance}} · leader"
         }
       ]
     },
@@ -170,15 +225,18 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "qkv_commit_index"
+          "expr": "qkv_commit_index",
+          "legendFormat": "{{instance}} · commit"
         },
         {
           "refId": "B",
-          "expr": "qkv_applied_index"
+          "expr": "qkv_applied_index",
+          "legendFormat": "{{instance}} · applied"
         },
         {
           "refId": "C",
-          "expr": "qkv_snapshot_index"
+          "expr": "qkv_snapshot_index",
+          "legendFormat": "{{instance}} · snapshot"
         }
       ]
     },
@@ -199,11 +257,13 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "qkv_replication_lag"
+          "expr": "qkv_replication_lag",
+          "legendFormat": "{{peer}} · lag"
         },
         {
           "refId": "B",
-          "expr": "qkv_pending_requests"
+          "expr": "qkv_pending_requests",
+          "legendFormat": "{{instance}} · pending"
         }
       ]
     },
@@ -224,13 +284,38 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "qkv_jvm_heap_used_bytes"
+          "expr": "qkv_jvm_heap_used_bytes",
+          "legendFormat": "{{instance}} · heap"
         },
         {
           "refId": "B",
-          "expr": "rate(qkv_wal_transactions_total[1m])"
+          "expr": "rate(qkv_wal_transactions_total[1m])",
+          "legendFormat": "{{instance}} · WAL sync"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ops"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "id": 10,
@@ -249,13 +334,21 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "qkv_wal_files_bytes"
+          "expr": "qkv_wal_files_bytes",
+          "legendFormat": "{{instance}} · WAL"
         },
         {
           "refId": "B",
-          "expr": "qkv_snapshot_payload_bytes"
+          "expr": "qkv_snapshot_payload_bytes",
+          "legendFormat": "{{instance}} · snapshot"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      }
     },
     {
       "id": 11,
@@ -274,13 +367,36 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "increase(qkv_elections_started_total[1m])"
+          "expr": "increase(qkv_elections_started_total[1m])",
+          "legendFormat": "{{instance}} · elections"
         },
         {
           "refId": "B",
-          "expr": "rate(qkv_append_reply_seconds_total[1m]) / rate(qkv_append_replies_total[1m])"
+          "expr": "rate(qkv_append_reply_seconds_total[1m]) / rate(qkv_append_replies_total[1m])",
+          "legendFormat": "{{instance}} · peer RTT"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

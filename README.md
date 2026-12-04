@@ -55,6 +55,8 @@ On Windows, run `powershell -NoProfile -ExecutionPolicy RemoteSigned -File scrip
 
 The monitoring profile provisions the **QuorumKV cluster** Grafana dashboard at loopback port 3300 and exposes Prometheus on port 9090. [Configuration and monitoring](docs/OPERATIONS.md)
 
+![Live Grafana dashboard showing five reachable voters, one leader, and request and durability metrics](docs/images/quorumkv-dashboard.png)
+
 The best of three five-minute durability trials delivered **7,241 successful ops/sec at 42.1 ms p99** with 100 concurrent clients and 80% linearizable reads. Across the trials, throughput ranged from 6,173 to 7,241 ops/sec and p99 from 42.1 to 86.3 ms. The 12,000 ops/sec and 8 ms p99 targets were unmet. [Raw benchmark results and reproduction commands](docs/BENCHMARKS.md)
 
 ## Repository guide
