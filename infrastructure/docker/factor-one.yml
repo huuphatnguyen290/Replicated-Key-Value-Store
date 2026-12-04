@@ -1,0 +1,5 @@
+services:
+  node-1:
+    environment:
+      QKV_VOTERS: '1'
+      QKV_PEERS: ''

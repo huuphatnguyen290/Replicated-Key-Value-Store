@@ -1,0 +1,13 @@
+services:
+  node-1:
+    environment:
+      QKV_VOTERS: '3'
+      QKV_PEERS: 'node-2=toxiproxy:11012,node-3=toxiproxy:11013'
+  node-2:
+    environment:
+      QKV_VOTERS: '3'
+      QKV_PEERS: 'node-1=toxiproxy:11021,node-3=toxiproxy:11023'
+  node-3:
+    environment:
+      QKV_VOTERS: '3'
+      QKV_PEERS: 'node-1=toxiproxy:11031,node-2=toxiproxy:11032'
