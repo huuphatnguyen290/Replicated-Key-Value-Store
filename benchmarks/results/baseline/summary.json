@@ -1,0 +1,10 @@
+{
+  "mode": "durable-linearizable",
+  "configured_seconds": 25, "elapsed_seconds": 25.016500, "warmup_seconds": 8,
+  "clients": 100, "max_in_flight": 100, "target_ops_per_second": 12000,
+  "read_ratio": 0.8000, "key_count": 100000, "key_size": 16, "value_size": 128,
+  "distribution": "UNIFORM", "seed": 42,
+  "successful_reads": 162479, "successful_writes": 40669, "errors": 0, "status_errors": {},
+  "successful_ops_per_second": 8120.56, "read_ops_per_second": 6494.87, "write_ops_per_second": 1625.69,
+  "p50_ms": 10.3301, "p95_ms": 19.2676, "p99_ms": 26.8206
+}
