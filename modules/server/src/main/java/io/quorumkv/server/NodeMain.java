@@ -20,7 +20,7 @@ public final class NodeMain {
         var done = new CountDownLatch(1);
         try (var transport = new GrpcRaftTransport(settings);
              var journal = new SegmentedJournal(settings.data(), settings.segmentBytes());
-             var node = new RaftNode(settings.raft(), journal, transport);
+             var node = recover(settings, journal, transport);
              var metrics = new NodeMetrics(node, settings)) {
             var internal = builder(settings.raftBind(), settings.raftPort(), settings.raft().appendBytes() + 64 * 1024);
             var external = builder(settings.bind(), settings.clientPort(), settings.limits().requestBytes());
@@ -52,6 +52,12 @@ public final class NodeMain {
                 stop(raft);
             }
         }
+    }
+
+    private static RaftNode recover(Settings settings, SegmentedJournal journal, GrpcRaftTransport transport)
+            throws IOException {
+        ClusterIdentity.verify(settings);
+        return new RaftNode(settings.raft(), journal, transport);
     }
 
     private static NettyServerBuilder builder(String bind, int port, int messageBytes) {
