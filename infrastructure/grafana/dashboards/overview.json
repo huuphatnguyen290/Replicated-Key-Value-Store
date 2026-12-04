@@ -1,0 +1,173 @@
+{
+  "uid": "quorumkv-overview",
+  "title": "QuorumKV cluster",
+  "schemaVersion": 39,
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Successful operations per second",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quorumkv-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation) (rate(qkv_operations_total{outcome=\"success\"}[1m]))"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Request latency by operation",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quorumkv-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (operation,le) (rate(qkv_request_duration_seconds_bucket[1m])))"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (operation,le) (rate(qkv_request_duration_seconds_bucket[1m])))"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (operation,le) (rate(qkv_request_duration_seconds_bucket[1m])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Leader and term",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quorumkv-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qkv_raft_term"
+        },
+        {
+          "refId": "B",
+          "expr": "qkv_raft_role{role=\"LEADER\"}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Applied, committed, and checkpointed",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quorumkv-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qkv_commit_index"
+        },
+        {
+          "refId": "B",
+          "expr": "qkv_applied_index"
+        },
+        {
+          "refId": "C",
+          "expr": "qkv_snapshot_index"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Follower lag and requests in flight",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quorumkv-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qkv_replication_lag"
+        },
+        {
+          "refId": "B",
+          "expr": "qkv_pending_requests"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "JVM heap and WAL sync rate",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quorumkv-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qkv_jvm_heap_used_bytes"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(qkv_wal_transactions_total[1m])"
+        }
+      ]
+    }
+  ]
+}
