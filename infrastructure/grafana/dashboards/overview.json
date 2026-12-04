@@ -10,12 +10,75 @@
   },
   "panels": [
     {
+      "id": 7,
+      "title": "Reachable voters",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quorumkv-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(up{job=\"quorumkv\"})"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Reported leaders",
+      "type": "stat",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quorumkv-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(qkv_raft_role{role=\"LEADER\"})"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Commit index",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quorumkv-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(qkv_commit_index)"
+        }
+      ]
+    },
+    {
       "id": 1,
       "title": "Successful operations per second",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 4,
         "w": 12,
         "h": 8
       },
@@ -36,7 +99,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 4,
         "w": 12,
         "h": 8
       },
@@ -71,7 +134,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 12,
         "w": 12,
         "h": 8
       },
@@ -96,7 +159,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 8,
+        "y": 12,
         "w": 12,
         "h": 8
       },
@@ -125,7 +188,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 20,
         "w": 12,
         "h": 8
       },
@@ -150,7 +213,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 20,
         "w": 12,
         "h": 8
       },
@@ -166,6 +229,56 @@
         {
           "refId": "B",
           "expr": "rate(qkv_wal_transactions_total[1m])"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Storage and checkpoint size",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quorumkv-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qkv_wal_files_bytes"
+        },
+        {
+          "refId": "B",
+          "expr": "qkv_snapshot_payload_bytes"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Elections and peer round-trip time",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quorumkv-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(qkv_elections_started_total[1m])"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(qkv_append_reply_seconds_total[1m]) / rate(qkv_append_replies_total[1m])"
         }
       ]
     }
