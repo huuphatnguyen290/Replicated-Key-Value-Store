@@ -1,0 +1,12 @@
+{
+  "mode": "durable-linearizable",
+  "load_model": "CLOSED",
+  "configured_seconds": 4, "elapsed_seconds": 4.015844, "warmup_seconds": 2,
+  "clients": 100, "max_in_flight": 100, "target_ops_per_second": 0,
+  "read_ratio": 0.8000, "key_count": 100000, "key_size": 16, "value_size": 16384,
+  "distribution": "UNIFORM", "seed": 42,
+  "successful_reads": 8456, "successful_writes": 2182, "errors": 0, "status_errors": {},
+  "unknown_writes": 0, "retry_attempts": 0, "rejected_offers": 0, "unscheduled_offers": 0,
+  "successful_ops_per_second": 2649.01, "read_ops_per_second": 2105.66, "write_ops_per_second": 543.35,
+  "mean_ms": 37.4984, "p50_ms": 30.1957, "p95_ms": 86.0488, "p99_ms": 97.1244, "p999_ms": 114.5569
+}

@@ -1,0 +1,6 @@
+container,cpu,memory,network_io,block_io
+qkv-sweep-20261204-factor3-node-2-1,32.28%,85.7MiB / 1GiB,508kB / 95.8kB,0B / 3.15MB
+qkv-sweep-20261204-factor3-node-1-1,122.47%,113.4MiB / 1GiB,1.17MB / 1.6MB,0B / 6.18MB
+qkv-sweep-20261204-factor3-node-3-1,29.99%,90.21MiB / 1GiB,503kB / 95kB,0B / 3.03MB
+qkv-sweep-20261204-factor3-toxiproxy-1,9.48%,8.262MiB / 15.18GiB,1.21MB / 1.21MB,0B / 0B
+qkv-sweep-20261204-factor3-client,116.43%,117.2MiB / 768MiB,416kB / 663kB,0B / 111kB

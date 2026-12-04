@@ -1,0 +1,5 @@
+﻿time_utc=2026-12-04T20:02:05.0339013Z duration=4 warmup=2
+client=Compose network, Temurin 21, 3 CPU, 768 MiB, ActiveProcessorCount=3
+node_cpus=3 node_memory=1024m jvm=-XX:ActiveProcessorCount=3 -XX:MaxRAMPercentage=65
+image=sha256:6d10618148456485288fe18e4a235415485cd0afd35953e057a9ecb947618b5b
+host_cpu=AMD Ryzen 7 7800X3D 8-Core Processor           

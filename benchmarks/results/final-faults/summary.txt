@@ -1,0 +1,9 @@
+Java 21, five-node Docker Compose fault suite, 2026-12-04
+8 fault tests passed, 0 failed
+18 concurrent operations checked, verdict LINEARIZABLE
+fault=link_latency delay_ms=50 write_ms=10.75 read_ms=19.83
+fault=link_latency delay_ms=100 write_ms=8.49 read_ms=5.27
+fault=link_latency delay_ms=250 write_ms=7.78 read_ms=6.76
+fault=leader_crash election_observed_ms=519.3 write_resumed_ms=529.8
+fault=acknowledgment_audit checked=38 lost=0 unknown=0
+fault=follower_recovery snapshot_observed_ms=2413.0 suffix_applied_ms=2419.4

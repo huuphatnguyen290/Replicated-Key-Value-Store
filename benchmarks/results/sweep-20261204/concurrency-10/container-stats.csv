@@ -1,0 +1,8 @@
+container,cpu,memory,network_io,block_io
+qkv-sweep-20261204-five-node-3-1,32.98%,93.2MiB / 1GiB,233kB / 120kB,0B / 2.55MB
+qkv-sweep-20261204-five-node-4-1,50.90%,112.8MiB / 1GiB,861kB / 1.26MB,0B / 4.12MB
+qkv-sweep-20261204-five-node-2-1,14.92%,83.36MiB / 1GiB,264kB / 130kB,0B / 2.93MB
+qkv-sweep-20261204-five-node-5-1,12.14%,91.27MiB / 1GiB,265kB / 132kB,0B / 3.04MB
+qkv-sweep-20261204-five-node-1-1,12.42%,91.2MiB / 1GiB,267kB / 133kB,0B / 2.97MB
+qkv-sweep-20261204-five-toxiproxy-1,8.28%,9.727MiB / 15.18GiB,1.56MB / 1.56MB,0B / 0B
+qkv-sweep-20261204-five-client,19.30%,89.47MiB / 768MiB,205kB / 312kB,0B / 209kB
