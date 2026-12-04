@@ -12,6 +12,7 @@
     <module>modules/raft</module>
     <module>modules/server</module>
     <module>modules/client</module>
+    <module>modules/tools</module>
   </modules>
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
